@@ -1,0 +1,10 @@
+services:
+  eureka-server:
+    build:
+      context: ./Backend/eureka-server
+      dockerfile: Dockerfile
+    image: mediconnect-eureka:local
+    container_name: mediconnect-eureka
+    restart: unless-stopped
+    ports:
+      - "8761:8761"
