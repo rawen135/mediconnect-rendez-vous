@@ -37,9 +37,8 @@ public class RendezVousController {
     @PostMapping
     @Operation(summary = "Réserver un créneau")
     public RendezVousResponse reserve(
-            @Valid @RequestBody ReservationRequest request,
-            @AuthenticationPrincipal Jwt jwt) {
-        return rendezVousService.reserve(request, jwt.getSubject());
+            @Valid @RequestBody ReservationRequest request) {
+        return rendezVousService.reserve(request, request.patientId());
     }
 
     @GetMapping

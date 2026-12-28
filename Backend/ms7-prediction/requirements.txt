@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+motor
+pymongo
+aio-pika
+py-eureka-client
+scikit-learn
+numpy
+pydantic

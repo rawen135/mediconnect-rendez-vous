@@ -40,21 +40,27 @@ public class CreneauController {
     @GetMapping("/{id}")
     @Operation(summary = "Consulter un créneau")
     @ApiResponse(responseCode = "200", description = "Créneau trouvé")
-    public CreneauResponse findById(@PathVariable Long id) {
+    public CreneauResponse findById(
+            @Parameter(description = "Identifiant d'un créneau existant", example = "900003")
+            @PathVariable Long id) {
         return creneauService.findById(id);
     }
 
     @PutMapping("/{id}")
     @Operation(summary = "Modifier un créneau libre")
     @ApiResponse(responseCode = "200", description = "Créneau modifié")
-    public CreneauResponse update(@PathVariable Long id, @Valid @RequestBody CreneauRequest request) {
+    public CreneauResponse update(
+            @Parameter(description = "Identifiant d'un créneau existant", example = "900003")
+            @PathVariable Long id, @Valid @RequestBody CreneauRequest request) {
         return creneauService.update(id, request);
     }
 
     @DeleteMapping("/{id}")
     @Operation(summary = "Supprimer un créneau libre")
     @ApiResponse(responseCode = "200", description = "Créneau supprimé")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
+    public ResponseEntity<Void> delete(
+            @Parameter(description = "Identifiant d'un créneau existant", example = "900003")
+            @PathVariable Long id) {
         creneauService.delete(id);
         return ResponseEntity.ok().build();
     }

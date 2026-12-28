@@ -1,0 +1,27 @@
+﻿services:
+  mongodb-ms7:
+    image: mongo:7.0
+    container_name: mongodb-ms7-compose
+    ports:
+      - "27018:27017"
+    volumes:
+      - ms7_mongo_compose_data:/data/db
+
+  ms7:
+    build:
+      context: ./Backend/ms7-prediction
+    container_name: ms7-prediction
+    restart: on-failure
+    depends_on:
+      - mongodb-ms7
+    environment:
+      MONGO_URL: mongodb://mongodb-ms7:27017
+      MONGO_DB: mediconnect_ms7
+      RABBITMQ_URL: amqp://admin:admin@host.docker.internal:5672/
+      EUREKA_SERVER: http://docker.internal
+      SERVICE_PORT: "8087"
+    ports:
+      - "8087:8087"
+
+volumes:
+  ms7_mongo_compose_data:

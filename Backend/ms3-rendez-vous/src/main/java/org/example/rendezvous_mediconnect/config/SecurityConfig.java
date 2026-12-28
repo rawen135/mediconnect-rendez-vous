@@ -6,37 +6,25 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
-import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtDecoders;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
-import org.springframework.web.filter.OncePerRequestFilter;
 
-import jakarta.servlet.FilterChain;
-import jakarta.servlet.ServletException;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
-
-import java.io.IOException;
-import java.time.Instant;
-import java.util.Collections;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.stream.Collectors;
 
 @Configuration
 @EnableWebSecurity
@@ -45,31 +33,6 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-        OncePerRequestFilter localIdentity = new OncePerRequestFilter() {
-            @Override
-            protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
-                                            FilterChain chain) throws ServletException, IOException {
-                Authentication current = SecurityContextHolder.getContext().getAuthentication();
-                if (current == null || current instanceof AnonymousAuthenticationToken) {
-                    Instant now = Instant.now();
-                    Jwt jwt = Jwt.withTokenValue("local-dev")
-                            .header("alg", "none")
-                            .subject("local-dev")
-                            .issuedAt(now)
-                            .expiresAt(now.plusSeconds(3600))
-                            .claim("realm_access", Map.of("roles", List.of("ADMIN", "MEDECIN", "PATIENT")))
-                            .build();
-                    SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(
-                            jwt,
-                            List.of(new SimpleGrantedAuthority("ROLE_ADMIN"),
-                                    new SimpleGrantedAuthority("ROLE_MEDECIN"),
-                                    new SimpleGrantedAuthority("ROLE_PATIENT")),
-                            "local-dev"));
-                }
-                chain.doFilter(request, response);
-            }
-        };
-
         http
                 .csrf(csrf -> csrf.disable())
                 .cors(cors -> cors.configurationSource(localCors()))
@@ -87,16 +50,11 @@ public class SecurityConfig {
                 )
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter()))
-                )
-                .addFilterBefore(localIdentity, AnonymousAuthenticationFilter.class);
+                );
 
         return http.build();
     }
 
-    /**
-     * Le décodeur n'appelle Keycloak qu'au premier vrai jeton.
-     * Sans jeton, le frontend et Swagger restent utilisables même si Keycloak est arrêté.
-     */
     @Bean
     public JwtDecoder jwtDecoder(
             @Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri}") String issuer) {
@@ -114,18 +72,36 @@ public class SecurityConfig {
     @Bean
     public Converter<Jwt, AbstractAuthenticationToken> jwtAuthenticationConverter() {
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
-        converter.setJwtGrantedAuthoritiesConverter(jwt -> {
-            Map<String, Object> realmAccess = jwt.getClaim("realm_access");
-            if (realmAccess == null || realmAccess.get("roles") == null) {
-                return Collections.emptyList();
-            }
-            @SuppressWarnings("unchecked")
-            List<String> roles = (List<String>) realmAccess.get("roles");
-            return roles.stream()
-                    .map(role -> new SimpleGrantedAuthority("ROLE_" + role))
-                    .collect(Collectors.toList());
-        });
+        converter.setJwtGrantedAuthoritiesConverter(this::extractAuthorities);
         return converter;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Collection<GrantedAuthority> extractAuthorities(Jwt jwt) {
+        List<GrantedAuthority> authorities = new ArrayList<>();
+
+        // 1. Rôles au niveau du Realm (realm_access.roles)
+        Map<String, Object> realmAccess = jwt.getClaim("realm_access");
+        if (realmAccess != null && realmAccess.get("roles") instanceof List<?> realmRoles) {
+            for (Object role : realmRoles) {
+                authorities.add(new SimpleGrantedAuthority("ROLE_" + role.toString().toUpperCase()));
+            }
+        }
+
+        // 2. Rôles des clients de l'application (conserver les deux IDs utilisés par les environnements)
+        Map<String, Object> resourceAccess = jwt.getClaim("resource_access");
+        if (resourceAccess != null) {
+            for (String clientId : List.of("mediconnect-web", "mediconnect-gateway")) {
+                if (resourceAccess.get(clientId) instanceof Map<?, ?> clientAccess
+                        && clientAccess.get("roles") instanceof List<?> clientRoles) {
+                    for (Object role : clientRoles) {
+                        authorities.add(new SimpleGrantedAuthority("ROLE_" + role.toString().toUpperCase()));
+                    }
+                }
+            }
+        }
+
+        return authorities;
     }
 
     private CorsConfigurationSource localCors() {
